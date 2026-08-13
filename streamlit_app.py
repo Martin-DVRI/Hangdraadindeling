@@ -21,6 +21,15 @@ from hangdraadmodel import (
 
 HERE = Path(__file__).resolve().parent
 
+CABLE_PRESETS = {
+    "Draagkabel bij 10 °C": (10800.0, 13.12),
+    "Draagkabel bij -20 °C": (17300.0, 13.12),
+    "Draagkabel belast B1-net bij 10 °C": (10800.0, 30.56),
+    "Versterkingsleiding (VL) bij 10 °C": (6500.0, 13.12),
+    "Versterkingsleiding (VL) bij -20 °C": (13500.0, 13.12),
+    "Rijdraad 2x100 mm² bij 10 °C": (20000.0, 17.44),
+}
+
 st.set_page_config(page_title="Hangdraadindeling en -lengte", layout="wide")
 st.title("Hangdraadindeling en -lengte")
 st.caption(
@@ -30,7 +39,11 @@ st.caption(
 
 situation = st.radio(
     "Kies de situatie",
-    ["Standaardveld - één net", "OSI over 4 velden - twee netten"],
+    [
+        "Standaardveld - één net",
+        "OSI over 4 velden - twee netten",
+        "Alleen kabelzakking",
+    ],
     horizontal=True,
 )
 
@@ -53,6 +66,31 @@ with st.expander("Uitgangspunten uit de voorschriften", expanded=False):
         draagkabel plus 17,44 N/m voor de dubbele rijdraad. Hangdraden, klemmen,
         wind, ijs, elasticiteit en puntlastkarakter van de rijdraad zijn niet meegenomen.
         """
+    )
+    st.markdown("**Standaardwaarden uit de oorspronkelijke rekentabel**")
+    preset_table = pd.DataFrame(
+        [
+            {
+                "Kabelsituatie": name,
+                "Horizontale trekkracht H [N]": values[0],
+                "Verticale lijnlast q [N/m]": values[1],
+            }
+            for name, values in CABLE_PRESETS.items()
+        ]
+    )
+    st.dataframe(
+        preset_table.style.format(
+            {
+                "Horizontale trekkracht H [N]": "{:.0f}",
+                "Verticale lijnlast q [N/m]": "{:.2f}",
+            }
+        ),
+        width="stretch",
+        hide_index=True,
+    )
+    st.caption(
+        "De lijnlasten zijn overgenomen uit de oorspronkelijke tabel en zijn "
+        "rekenwaarden. Controleer ze voor het toegepaste kabeltype en belastingsgeval."
     )
 
 with_y_wire = False
@@ -97,7 +135,7 @@ with left:
             standard_span, first_hanger_offset
         )
         st.metric("Aantal hangdraden", len(standard_positions["Enkel net"]))
-    else:
+    elif situation == "OSI over 4 velden - twee netten":
         span_2 = st.number_input(
             "Veldlengte veld 2 [m]", min_value=10.0, value=50.0, step=0.5
         )
@@ -118,34 +156,62 @@ with left:
             f"gestippeld {len(positions_3['Gestippeld net'])}, "
             f"totaal {sum(map(len, positions_3.values()))}."
         )
+    else:
+        cable_preset = st.selectbox("Kabelsituatie", list(CABLE_PRESETS))
+        sag_span = st.number_input(
+            "Veldlengte [m]", min_value=0.5, value=50.0, step=0.5
+        )
 
 with right:
-    st.subheader("Geometrie bij de steunpunten")
-    contact_left = st.number_input(
-        "Rijdraadhoogte links [m]", min_value=0.1, value=5.50, step=0.05
-    )
-    contact_right = st.number_input(
-        "Rijdraadhoogte rechts [m]", min_value=0.1, value=5.50, step=0.05
-    )
-    system_left = st.number_input(
-        "Systeemhoogte links [m]", min_value=0.1, value=3.00, step=0.05
-    )
-    system_right = st.number_input(
-        "Systeemhoogte rechts [m]", min_value=0.1, value=3.00, step=0.05
-    )
+    if situation == "Alleen kabelzakking":
+        st.subheader("Hoogte bij de steunpunten")
+        sag_left_height = st.number_input(
+            "Kabelhoogte links [m]", value=8.50, step=0.05
+        )
+        sag_right_height = st.number_input(
+            "Kabelhoogte rechts [m]", value=8.50, step=0.05
+        )
+    else:
+        st.subheader("Geometrie bij de steunpunten")
+        contact_left = st.number_input(
+            "Rijdraadhoogte links [m]", min_value=0.1, value=5.50, step=0.05
+        )
+        contact_right = st.number_input(
+            "Rijdraadhoogte rechts [m]", min_value=0.1, value=5.50, step=0.05
+        )
+        system_left = st.number_input(
+            "Systeemhoogte links [m]", min_value=0.1, value=3.00, step=0.05
+        )
+        system_right = st.number_input(
+            "Systeemhoogte rechts [m]", min_value=0.1, value=3.00, step=0.05
+        )
+
+if situation == "Alleen kabelzakking":
+    default_tension, default_line_load = CABLE_PRESETS[cable_preset]
+    load_widget_key = f"sag_load_{cable_preset}"
+    tension_widget_key = f"sag_tension_{cable_preset}"
+else:
+    default_tension, default_line_load = 10800.0, 30.56
+    load_widget_key = "field_line_load"
+    tension_widget_key = "field_tension"
 
 with st.expander("Kabelbelasting en weergave", expanded=False):
     load_col, tension_col, decimals_col = st.columns(3)
     with load_col:
         line_load = st.number_input(
-            "Verticale lijnlast q [N/m]", min_value=0.01, value=30.56, step=0.1
+            "Verticale lijnlast q [N/m]",
+            min_value=0.01,
+            value=default_line_load,
+            step=0.1,
+            key=load_widget_key,
         )
     with tension_col:
         horizontal_tension = st.number_input(
             "Horizontale trekkracht H [N]",
             min_value=1.0,
-            value=10800.0,
+            value=default_tension,
             step=100.0,
+            key=tension_widget_key,
         )
     with decimals_col:
         decimals = st.number_input(
@@ -171,6 +237,15 @@ with st.expander("Kabelbelasting en weergave", expanded=False):
                     "overgedragen rijdraadbelasting. Controleer projectspecifiek."
                 ),
             )
+
+with st.expander("Grafiekkleuren", expanded=False):
+    color_1, color_2, color_3 = st.columns(3)
+    with color_1:
+        carrier_color = st.color_picker("Draagkabel / gekozen kabel", "#D4A900")
+    with color_2:
+        contact_color = st.color_picker("Rijdraad", "#90A4AE")
+    with color_3:
+        y_wire_color = st.color_picker("Y-draad", "#FF8F00")
 
 if situation == "OSI over 4 velden - twee netten":
     image_path = HERE / "OSI_B1+_4velden.jpeg"
@@ -216,10 +291,7 @@ def show_field(
 
     minimum_hanger = float(table["Hangdraadlengte [m]"].min())
     maximum_spacing = float(table["Afstand vanaf vorige maat [m]"].max())
-    straight_carrier_at_lowest = linear_height(
-        cable.lowest_x, span, carrier_left, carrier_right
-    )
-    sag = straight_carrier_at_lowest - cable.lowest_y
+    _, sag = cable.maximum_vertical_sag
 
     st.subheader(field_name)
     if use_y_wire:
@@ -293,10 +365,10 @@ def show_field(
     ]
     curve_names = list(dict.fromkeys(curve_data["onderdeel"]))
     curve_colors = {
-        "Draagkabel": "#111111",
-        "Rijdraad bij 10 °C": "#777777",
-        "Y-draad links": "#ef6c00",
-        "Y-draad rechts": "#ef6c00",
+        "Draagkabel": carrier_color,
+        "Rijdraad bij 10 °C": contact_color,
+        "Y-draad links": y_wire_color,
+        "Y-draad rechts": y_wire_color,
     }
     line_chart = (
         alt.Chart(curve_data)
@@ -346,7 +418,7 @@ def show_field(
                 [{"x": cable.lowest_x, "y": cable.lowest_y}]
             )
         )
-        .mark_point(color="black", filled=True, size=70)
+        .mark_point(color=carrier_color, filled=True, size=70)
         .encode(
             x="x:Q",
             y="y:Q",
@@ -393,7 +465,93 @@ def show_field(
     )
 
 
-if situation == "Standaardveld - één net":
+def show_cable_sag() -> None:
+    """Toon de losse kettinglijn en de zakking ten opzichte van de koorde."""
+
+    cable = solve_catenary(
+        sag_span,
+        sag_left_height,
+        sag_right_height,
+        horizontal_tension,
+        line_load,
+    )
+    sag_x, maximum_sag = cable.maximum_vertical_sag
+
+    st.subheader("Kabelzakking")
+    st.caption(
+        "De zakking is de grootste verticale afstand tussen de kabel en de rechte "
+        "koorde door beide steunpunten."
+    )
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Maximale zakking", f"{maximum_sag:.{decimals}f} m")
+    m2.metric("Positie maximale zakking", f"{sag_x:.{decimals}f} m")
+    m3.metric(
+        "Laagste punt",
+        f"{cable.lowest_y:.{decimals}f} m",
+        help=f"Op x = {cable.lowest_x:.{decimals}f} m.",
+    )
+    m4.metric("Berekende kabellengte", f"{cable.cable_length:.{decimals}f} m")
+
+    x_values = [sag_span * index / 500 for index in range(501)]
+    curve_rows = []
+    for x in x_values:
+        curve_rows.append(
+            {"x": x, "y": cable.height(x), "onderdeel": cable_preset}
+        )
+        curve_rows.append(
+            {
+                "x": x,
+                "y": linear_height(
+                    x, sag_span, sag_left_height, sag_right_height
+                ),
+                "onderdeel": "Koorde tussen steunpunten",
+            }
+        )
+    curve_data = pd.DataFrame(curve_rows)
+    chart = (
+        alt.Chart(curve_data)
+        .mark_line(strokeWidth=2.5)
+        .encode(
+            x=alt.X("x:Q", title="Positie vanaf linker steunpunt [m]"),
+            y=alt.Y("y:Q", title="Hoogte [m]", scale=alt.Scale(zero=False)),
+            color=alt.Color(
+                "onderdeel:N",
+                title="Onderdeel",
+                scale=alt.Scale(
+                    domain=[cable_preset, "Koorde tussen steunpunten"],
+                    range=[carrier_color, contact_color],
+                ),
+            ),
+            strokeDash=alt.StrokeDash(
+                "onderdeel:N",
+                scale=alt.Scale(
+                    domain=[cable_preset, "Koorde tussen steunpunten"],
+                    range=[[1, 0], [7, 5]],
+                ),
+                legend=None,
+            ),
+            tooltip=[
+                alt.Tooltip("onderdeel:N", title="Onderdeel"),
+                alt.Tooltip("x:Q", title="Positie [m]", format=f".{decimals}f"),
+                alt.Tooltip("y:Q", title="Hoogte [m]", format=f".{decimals}f"),
+            ],
+        )
+        .properties(title=f"{cable_preset}: langsprofiel", height=440)
+        .interactive()
+    )
+    sag_point = (
+        alt.Chart(
+            pd.DataFrame([{"x": sag_x, "y": cable.height(sag_x)}])
+        )
+        .mark_point(color=carrier_color, filled=True, size=100)
+        .encode(x="x:Q", y="y:Q")
+    )
+    st.altair_chart(chart + sag_point, width="stretch")
+
+
+if situation == "Alleen kabelzakking":
+    show_cable_sag()
+elif situation == "Standaardveld - één net":
     show_field(
         "Standaardveld",
         standard_span,

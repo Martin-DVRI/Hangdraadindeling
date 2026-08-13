@@ -10,6 +10,9 @@ De app ondersteunt:
 - een analytische kettinglijn tussen ongelijke of gelijke steunpunthoogten;
 - een afzonderlijk, instelbaar equivalent kettinglijnmodel voor de Y-draad;
 - weergave van het aantal hangdraden direct onder de veldlengte;
+- een losse zakkingberekening voor draagkabel, versterkingsleiding of rijdraad;
+- kabelpresets uit de oorspronkelijke rekentabel;
+- instelbare, donkere-modusvriendelijke grafiekkleuren;
 - controle van maximaal 7,0 m hangdraadafstand en minimaal 0,5 m hangdraadlengte;
 - interactieve langsprofielen en CSV-export.
 

@@ -22,6 +22,16 @@ class CatenaryTests(unittest.TestCase):
         self.assertAlmostEqual(cable.lowest_x, 25.0, places=10)
         expected_sag = cable.a * (math.cosh(25.0 / cable.a) - 1.0)
         self.assertAlmostEqual(8.5 - cable.lowest_y, expected_sag, places=10)
+        sag_x, sag = cable.maximum_vertical_sag
+        self.assertAlmostEqual(sag_x, 25.0, places=10)
+        self.assertAlmostEqual(sag, expected_sag, places=10)
+
+    def test_maximum_sag_for_unequal_supports_is_measured_from_chord(self):
+        cable = solve_catenary(50.0, 8.5, 9.5, 10800.0, 30.56)
+        sag_x, sag = cable.maximum_vertical_sag
+        chord = 8.5 + (9.5 - 8.5) * sag_x / 50.0
+        self.assertAlmostEqual(sag, chord - cable.height(sag_x), places=10)
+        self.assertGreater(sag, 0.0)
 
 
 class HangerLayoutTests(unittest.TestCase):

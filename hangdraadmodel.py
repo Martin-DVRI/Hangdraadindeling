@@ -47,6 +47,17 @@ class Catenary:
             - math.sinh((self.x_left - self.x0) / self.a)
         )
 
+    @property
+    def maximum_vertical_sag(self) -> tuple[float, float]:
+        """Positie en grootste verticale afstand tot de koorde door de steunpunten."""
+
+        span = self.x_right - self.x_left
+        chord_slope = (self.y_right - self.y_left) / span
+        x = self.x0 + self.a * math.asinh(chord_slope)
+        x = min(max(x, self.x_left), self.x_right)
+        chord_height = self.y_left + chord_slope * (x - self.x_left)
+        return x, chord_height - self.height(x)
+
 
 @dataclass(frozen=True)
 class SymmetricYWireHalf:
