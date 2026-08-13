@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 import math
 
@@ -47,6 +48,20 @@ class Catenary:
         )
 
 
+@dataclass(frozen=True)
+class SymmetricYWireHalf:
+    """Een halve, symmetrische Y-draad vanaf de zijwaartse tot de draagkabelklem."""
+
+    half_length: float
+    a: float
+    c: float
+
+    def height(self, distance_from_support: float) -> float:
+        if not 0.0 <= distance_from_support <= self.half_length:
+            raise ValueError("De afstand ligt buiten de halve Y-draad.")
+        return self.a * math.cosh(distance_from_support / self.a) + self.c
+
+
 def solve_catenary(
     span_m: float,
     y_left_m: float,
@@ -68,6 +83,23 @@ def solve_catenary(
     )
     c = y_left_m - a * math.cosh(x0 / a)
     return Catenary(0.0, span_m, y_left_m, y_right_m, a, x0, c)
+
+
+def solve_symmetric_y_wire_half(
+    half_length_m: float,
+    endpoint_height_m: float,
+    horizontal_tension_n: float,
+    equivalent_line_load_n_per_m: float,
+) -> SymmetricYWireHalf:
+    """Modelleer de Y-draad als een symmetrische kettinglijn rond de zijwaartse."""
+
+    if half_length_m <= 0:
+        raise ValueError("De halve Y-draadlengte moet groter zijn dan nul.")
+    if horizontal_tension_n <= 0 or equivalent_line_load_n_per_m <= 0:
+        raise ValueError("Trekkracht en Y-draadlijnlast moeten groter zijn dan nul.")
+    a = horizontal_tension_n / equivalent_line_load_n_per_m
+    c = endpoint_height_m - a * math.cosh(half_length_m / a)
+    return SymmetricYWireHalf(half_length_m, a, c)
 
 
 def linear_height(x: float, span_m: float, left_m: float, right_m: float) -> float:
@@ -100,21 +132,28 @@ def hanger_positions_field_2(span_m: float) -> dict[str, list[float]]:
     return {"Continu net": continuous, "Gestippeld net": dotted}
 
 
-def hanger_positions_standard_field(span_m: float) -> dict[str, list[float]]:
-    """Gelijkmatige B1-indeling voor een standaardveld zonder Y-draad.
+def hanger_positions_standard_field(
+    span_m: float, first_hanger_offset_m: float = 2.5
+) -> dict[str, list[float]]:
+    """Gelijkmatige B1-indeling voor een standaardveld.
 
-    De eerste en laatste hangdraad liggen 2,5 m van de zijwaartse; de tussenliggende
+    De eerste en laatste hangdraad liggen op de opgegeven eindmaat; de tussenliggende
     hangdraden worden gelijkmatig verdeeld met maximaal 7,0 m onderlinge afstand.
     """
 
-    distributable = span_m - 5.0
+    if first_hanger_offset_m <= 0:
+        raise ValueError("De eindmaat moet groter zijn dan nul.")
+    distributable = span_m - 2.0 * first_hanger_offset_m
     if distributable <= 0:
         raise ValueError(
-            "De veldlengte moet groter zijn dan 5,0 m voor twee eindmaten van 2,5 m."
+            "De veldlengte moet groter zijn dan tweemaal de gekozen eindmaat."
         )
     interval_count = math.ceil(distributable / MAX_HANGER_SPACING_M)
     spacing = distributable / interval_count
-    positions = [2.5 + index * spacing for index in range(interval_count + 1)]
+    positions = [
+        first_hanger_offset_m + index * spacing
+        for index in range(interval_count + 1)
+    ]
     return {"Enkel net": positions}
 
 
@@ -140,6 +179,7 @@ def hanger_rows(
     catenary: Catenary,
     contact_left_m: float,
     contact_right_m: float,
+    suspension_at: Callable[[float], tuple[float, str]] | None = None,
 ) -> list[dict[str, float | int | str | bool]]:
     """Maak tabelregels met maatvoering, lengte en ISV-controles."""
 
@@ -152,15 +192,20 @@ def hanger_rows(
             contact_height = linear_height(
                 x, span, contact_left_m, contact_right_m
             )
-            carrier_height = catenary.height(x)
-            length = carrier_height - contact_height
+            if suspension_at is None:
+                suspension_height = catenary.height(x)
+                suspension = "Draagkabel"
+            else:
+                suspension_height, suspension = suspension_at(x)
+            length = suspension_height - contact_height
             rows.append(
                 {
                     "Net": network,
                     "Hangdraad": number,
                     "Positie vanaf veldbegin [m]": x,
                     "Afstand vanaf vorige maat [m]": distance_previous,
-                    "Draagkabelhoogte [m]": carrier_height,
+                    "Ophangpunt": suspension,
+                    "Ophangpunthoogte [m]": suspension_height,
                     "Rijdraadhoogte [m]": contact_height,
                     "Hangdraadlengte [m]": length,
                     "Afstand <= 7 m": distance_previous <= MAX_HANGER_SPACING_M + 1e-9,
@@ -169,3 +214,44 @@ def hanger_rows(
             )
             previous = x
     return rows
+
+
+def y_wire_suspension_selector(
+    catenary: Catenary,
+    y_wire_length_m: float,
+    horizontal_tension_n: float,
+    equivalent_line_load_n_per_m: float,
+) -> tuple[
+    Callable[[float], tuple[float, str]],
+    SymmetricYWireHalf,
+    SymmetricYWireHalf,
+]:
+    """Maak de keuze tussen draagkabel en linker/rechter halve Y-draad."""
+
+    span = catenary.x_right - catenary.x_left
+    half_length = y_wire_length_m / 2.0
+    if y_wire_length_m <= 0 or 2.0 * half_length > span:
+        raise ValueError("De Y-draadlengte mag niet groter zijn dan de veldlengte.")
+
+    left_half = solve_symmetric_y_wire_half(
+        half_length,
+        catenary.height(half_length),
+        horizontal_tension_n,
+        equivalent_line_load_n_per_m,
+    )
+    right_half = solve_symmetric_y_wire_half(
+        half_length,
+        catenary.height(span - half_length),
+        horizontal_tension_n,
+        equivalent_line_load_n_per_m,
+    )
+
+    def suspension_at(x: float) -> tuple[float, str]:
+        if x <= half_length:
+            return left_half.height(x), "Y-draad links"
+        distance_right = span - x
+        if distance_right <= half_length:
+            return right_half.height(distance_right), "Y-draad rechts"
+        return catenary.height(x), "Draagkabel"
+
+    return suspension_at, left_half, right_half

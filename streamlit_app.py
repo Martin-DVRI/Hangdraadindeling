@@ -15,6 +15,7 @@ from hangdraadmodel import (
     hanger_rows,
     linear_height,
     solve_catenary,
+    y_wire_suspension_selector,
 )
 
 
@@ -23,13 +24,13 @@ HERE = Path(__file__).resolve().parent
 st.set_page_config(page_title="Hangdraadindeling en -lengte", layout="wide")
 st.title("Hangdraadindeling en -lengte")
 st.caption(
-    "B1 zonder Y-draden. De hangdraadlengtes volgen uit de draagkabelkromme "
-    "en de rechte rijdraad bij 10 Â°C."
+    "B1 met of zonder Y-draad. De hangdraadlengtes volgen uit de kabelkrommen "
+    "en de rechte rijdraad bij 10 °C."
 )
 
 situation = st.radio(
     "Kies de situatie",
-    ["Standaardveld - Ã©Ã©n net", "OSI over 4 velden - twee netten"],
+    ["Standaardveld - één net", "OSI over 4 velden - twee netten"],
     horizontal=True,
 )
 
@@ -38,9 +39,14 @@ with st.expander("Uitgangspunten uit de voorschriften", expanded=False):
         """
         - hangdraadafstand maximaal **7,0 m** (ISV00026, eis 134);
         - kortste hangdraad minimaal **0,5 m** (eis 135);
-        - draagkabeltrekkracht **10,8 kN bij 10 Â°C** (eis 117 / OVS00024-5.1);
-        - de rijdraad heeft bij 10 Â°C geen doorhang of kattenrug; bij hoogteverschil
+        - draagkabeltrekkracht **10,8 kN bij 10 °C** (eis 117 / OVS00024-5.1);
+        - de rijdraad heeft bij 10 °C geen doorhang of kattenrug; bij hoogteverschil
           wordt daarom een rechte lijn met constante helling gebruikt (eis 122).
+        - zonder Y-draad ligt de eerste hangdraad op **2,5 m** (eis 138);
+        - met Y-draad ligt de eerste hangdraad op **3,5 m bij een trekpijp** en
+          **2,5 m bij een drukpijp** (eisen 136 en 137);
+        - de Y-draad is **16 of 18 m**, symmetrisch en voorgespannen op
+          **1,2 kN bij 10 °C** (eisen 124 en 125).
 
         De kettinglijn is exact voor een gelijkmatig verdeelde last volgens het gekozen
         model. De standaardwaarde 30,56 N/m uit de eerdere pagina is 13,12 N/m
@@ -49,19 +55,68 @@ with st.expander("Uitgangspunten uit de voorschriften", expanded=False):
         """
     )
 
+with_y_wire = False
+y_wire_length = 16.0
+first_hanger_offset = 2.5
+
 left, right = st.columns([1, 1])
 with left:
     st.subheader("Veldlengte")
-    if situation == "Standaardveld - Ã©Ã©n net":
-        standard_span = st.number_input(
-            "Veldlengte [m]", min_value=5.5, value=50.0, step=0.5
+    if situation == "Standaardveld - één net":
+        y_variant = st.radio(
+            "Uitvoering standaardveld",
+            ["Zonder Y-draad", "Met Y-draad"],
+            horizontal=True,
         )
+        with_y_wire = y_variant == "Met Y-draad"
+        if with_y_wire:
+            construction = st.radio(
+                "Constructie bij de zijwaartse",
+                ["Trekpijp", "Drukpijp"],
+                horizontal=True,
+            )
+            first_hanger_offset = 3.5 if construction == "Trekpijp" else 2.5
+            y_wire_length = float(
+                st.selectbox(
+                    "Y-draadlengte [m]",
+                    [16, 18],
+                    help=(
+                        "16 m bij een draagkabelsteunpunt onder de balk of een "
+                        "constructiehoogte < 0,5 m; 18 m bij een steunpunt op een "
+                        "balk met constructiehoogte van 0,5 t/m 1,5 m."
+                    ),
+                )
+            )
+        standard_span = st.number_input(
+            "Veldlengte [m]",
+            min_value=y_wire_length if with_y_wire else 5.5,
+            value=50.0,
+            step=0.5,
+        )
+        standard_positions = hanger_positions_standard_field(
+            standard_span, first_hanger_offset
+        )
+        st.metric("Aantal hangdraden", len(standard_positions["Enkel net"]))
     else:
         span_2 = st.number_input(
             "Veldlengte veld 2 [m]", min_value=10.0, value=50.0, step=0.5
         )
+        positions_2 = hanger_positions_field_2(span_2)
+        st.caption(
+            "Aantal hangdraden veld 2: "
+            f"continu {len(positions_2['Continu net'])}, "
+            f"gestippeld {len(positions_2['Gestippeld net'])}, "
+            f"totaal {sum(map(len, positions_2.values()))}."
+        )
         span_3 = st.number_input(
             "Veldlengte veld 3 [m]", min_value=10.0, value=50.0, step=0.5
+        )
+        positions_3 = hanger_positions_field_3(span_3)
+        st.caption(
+            "Aantal hangdraden veld 3: "
+            f"continu {len(positions_3['Continu net'])}, "
+            f"gestippeld {len(positions_3['Gestippeld net'])}, "
+            f"totaal {sum(map(len, positions_3.values()))}."
         )
 
 with right:
@@ -96,6 +151,26 @@ with st.expander("Kabelbelasting en weergave", expanded=False):
         decimals = st.number_input(
             "Decimalen in tabel", min_value=2, max_value=4, value=3, step=1
         )
+    if with_y_wire:
+        y_tension_col, y_load_col = st.columns(2)
+        with y_tension_col:
+            y_wire_tension = st.number_input(
+                "Horizontale trekkracht Y-draad [N]",
+                min_value=1.0,
+                value=1200.0,
+                step=50.0,
+            )
+        with y_load_col:
+            y_wire_line_load = st.number_input(
+                "Equivalente lijnlast Y-draad [N/m]",
+                min_value=0.01,
+                value=19.60,
+                step=0.10,
+                help=(
+                    "Benadering van Y-draadgewicht plus de via hangdraden "
+                    "overgedragen rijdraadbelasting. Controleer projectspecifiek."
+                ),
+            )
 
 if situation == "OSI over 4 velden - twee netten":
     image_path = HERE / "OSI_B1+_4velden.jpeg"
@@ -106,9 +181,10 @@ if situation == "OSI over 4 velden - twee netten":
 def show_field(
     field_name: str,
     span: float,
-    position_function,
+    positions: dict[str, list[float]],
+    use_y_wire: bool = False,
 ) -> None:
-    """Bereken en toon Ã©Ã©n veld."""
+    """Bereken en toon één veld."""
 
     carrier_left = contact_left + system_left
     carrier_right = contact_right + system_right
@@ -119,8 +195,23 @@ def show_field(
         horizontal_tension,
         line_load,
     )
-    positions = position_function(span)
-    rows = hanger_rows(positions, cable, contact_left, contact_right)
+    suspension_at = None
+    y_wire_halves = None
+    if use_y_wire:
+        suspension_at, left_y_wire, right_y_wire = y_wire_suspension_selector(
+            cable,
+            y_wire_length,
+            y_wire_tension,
+            y_wire_line_load,
+        )
+        y_wire_halves = (left_y_wire, right_y_wire)
+    rows = hanger_rows(
+        positions,
+        cable,
+        contact_left,
+        contact_right,
+        suspension_at=suspension_at,
+    )
     table = pd.DataFrame(rows)
 
     minimum_hanger = float(table["Hangdraadlengte [m]"].min())
@@ -131,6 +222,11 @@ def show_field(
     sag = straight_carrier_at_lowest - cable.lowest_y
 
     st.subheader(field_name)
+    if use_y_wire:
+        st.caption(
+            "De lengtes onder de Y-draad zijn modelwaarden op basis van de ingestelde "
+            "equivalente lijnlast; controleer deze projectspecifiek."
+        )
     m1, m2, m3, m4 = st.columns(4)
     m1.metric("Grootste maatstap", f"{maximum_spacing:.3f} m")
     m2.metric("Kortste hangdraad", f"{minimum_hanger:.3f} m")
@@ -143,7 +239,7 @@ def show_field(
     if minimum_hanger < MIN_HANGER_LENGTH_M - 1e-9:
         problems.append("de kortste hangdraad is kleiner dan 0,5 m")
     if minimum_hanger <= 0:
-        problems.append("draagkabel en rijdraad kruisen in dit model")
+        problems.append("ophangkabel en rijdraad kruisen in dit model")
     if problems:
         st.error("Niet akkoord: " + "; ".join(problems) + ".")
     else:
@@ -160,28 +256,48 @@ def show_field(
         "Continu net": "#1565c0",
         "Gestippeld net": "#d32f2f",
     }
-    curve_data = pd.DataFrame(
+    curve_rows = [
+        {"x": x, "y": y, "onderdeel": "Draagkabel"}
+        for x, y in zip(x_values, carrier_values)
+    ] + [
+        {"x": x, "y": y, "onderdeel": "Rijdraad bij 10 °C"}
+        for x, y in zip(x_values, contact_values)
+    ]
+    if y_wire_halves is not None:
+        left_y_wire, right_y_wire = y_wire_halves
+        half_length = y_wire_length / 2.0
+        y_x_values = [half_length * index / 100 for index in range(101)]
+        curve_rows.extend(
+            {"x": x, "y": left_y_wire.height(x), "onderdeel": "Y-draad links"}
+            for x in y_x_values
+        )
+        curve_rows.extend(
+            {
+                "x": span - distance,
+                "y": right_y_wire.height(distance),
+                "onderdeel": "Y-draad rechts",
+            }
+            for distance in reversed(y_x_values)
+        )
+    curve_data = pd.DataFrame(curve_rows)
+    hanger_data = [
         {
-            "x": x_values + x_values,
-            "y": carrier_values + contact_values,
-            "onderdeel": ["Draagkabel"] * len(x_values)
-            + ["Rijdraad bij 10 Â°C"] * len(x_values),
+            "x": row["Positie vanaf veldbegin [m]"],
+            "y_start": row["Rijdraadhoogte [m]"],
+            "y_end": row["Ophangpunthoogte [m]"],
+            "net": row["Net"],
+            "lengte": row["Hangdraadlengte [m]"],
+            "ophangpunt": row["Ophangpunt"],
         }
-    )
-    hanger_data = []
-    for network, network_positions in positions.items():
-        for x in network_positions:
-            y_contact = linear_height(x, span, contact_left, contact_right)
-            y_carrier = cable.height(x)
-            hanger_data.append(
-                {
-                    "x": x,
-                    "y_start": y_contact,
-                    "y_end": y_carrier,
-                    "net": network,
-                    "lengte": y_carrier - y_contact,
-                }
-            )
+        for row in rows
+    ]
+    curve_names = list(dict.fromkeys(curve_data["onderdeel"]))
+    curve_colors = {
+        "Draagkabel": "#111111",
+        "Rijdraad bij 10 °C": "#777777",
+        "Y-draad links": "#ef6c00",
+        "Y-draad rechts": "#ef6c00",
+    }
     line_chart = (
         alt.Chart(curve_data)
         .mark_line(strokeWidth=2)
@@ -192,8 +308,8 @@ def show_field(
                 "onderdeel:N",
                 title="Onderdeel",
                 scale=alt.Scale(
-                    domain=["Draagkabel", "Rijdraad bij 10 Â°C"],
-                    range=["#111111", "#777777"],
+                    domain=curve_names,
+                    range=[curve_colors[name] for name in curve_names],
                 ),
             ),
             tooltip=[
@@ -218,6 +334,7 @@ def show_field(
             strokeDash=alt.StrokeDash("net:N", title="Net"),
             tooltip=[
                 alt.Tooltip("net:N", title="Net"),
+                alt.Tooltip("ophangpunt:N", title="Ophangpunt"),
                 alt.Tooltip("x:Q", title="Positie [m]", format=".3f"),
                 alt.Tooltip("lengte:Q", title="Lengte [m]", format=".3f"),
             ],
@@ -252,6 +369,7 @@ def show_field(
         "Hangdraad",
         "Positie vanaf veldbegin [m]",
         "Afstand vanaf vorige maat [m]",
+        "Ophangpunt",
         "Hangdraadlengte [m]",
         "Afstand <= 7 m",
         "Lengte >= 0,5 m",
@@ -275,14 +393,19 @@ def show_field(
     )
 
 
-if situation == "Standaardveld - Ã©Ã©n net":
-    show_field("Standaardveld", standard_span, hanger_positions_standard_field)
+if situation == "Standaardveld - één net":
+    show_field(
+        "Standaardveld",
+        standard_span,
+        standard_positions,
+        use_y_wire=with_y_wire,
+    )
 else:
     tab_2, tab_3 = st.tabs(["Veld 2", "Veld 3"])
     with tab_2:
-        show_field("Veld 2", span_2, hanger_positions_field_2)
+        show_field("Veld 2", span_2, positions_2)
     with tab_3:
-        show_field("Veld 3", span_3, hanger_positions_field_3)
+        show_field("Veld 3", span_3, positions_3)
 
 st.info(
     "Dit is een geometrische hulpmiddelberekening, geen vervanging van een projectspecifiek "
